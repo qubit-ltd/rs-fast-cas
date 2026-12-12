@@ -339,7 +339,7 @@ dependencies = [
 
 [[package]]
 name = "qubit-fast-cas"
-version = "0.3.6"
+version = "0.4.0"
 dependencies = [
  "criterion",
 ]

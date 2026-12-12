@@ -1,13 +1,12 @@
 [package]
 name = "qubit-fast-cas"
-version = "0.3.6"
+version = "0.4.0"
 edition = "2024"
-rust-version = "1.94"
+rust-version = "1.100.1"
 authors = ["Haixing Hu <starfish.hu@gmail.com>"]
 license = "Apache-2.0"
 repository = "https://github.com/qubit-ltd/rs-fast-cas"
 description = "Lightweight u64 compare-and-swap cells and retry-aware execution"
-homepage = "https://github.com/qubit-ltd/rs-fast-cas"
 documentation = "https://docs.rs/qubit-fast-cas"
 readme = "README.md"
 keywords = ["cas", "atomic", "lock-free", "concurrency", "qubit"]
