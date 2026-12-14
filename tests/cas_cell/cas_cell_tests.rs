@@ -7,7 +7,8 @@
 // =============================================================================
 
 use std::convert::Infallible;
-use std::mem::{align_of, size_of};
+use std::mem::align_of;
+use std::mem::size_of;
 use std::sync::atomic::AtomicU64;
 
 use qubit_fast_cas::CasCell;

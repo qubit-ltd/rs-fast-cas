@@ -42,7 +42,13 @@ pub struct CasCell {
     state: Atomic<u64>,
 }
 
+/// Formats the state using a relaxed atomic read.
 impl fmt::Debug for CasCell {
+    /// Writes the state value obtained with relaxed ordering.
+    ///
+    /// # Parameters
+    ///
+    /// - `f`: Formatter that receives the `CasCell` representation.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("CasCell")
             .field("state", &self.state.load_relaxed())
