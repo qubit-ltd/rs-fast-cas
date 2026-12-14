@@ -21,8 +21,7 @@ Acquire，写入为 Release，交换及 compare-and-set 成功时为 AcqRel，co
 失败时为 Acquire。函数式更新委托给 `try_update_with_strong_cas`；只有观测值与期望值
 不匹配时才会重试。
 
-操作映射和设计依据见 [0.19 迁移设计](atomic-0.19-migration-design.md)。较早的基准结果
-仍保留在[历史基准报告](benchmark-20261112.md)中。
+较早的基准结果仍保留在[历史基准报告](benchmark-20261112.md)中。
 
 ## 重试、ABA 与公平性
 

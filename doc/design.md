@@ -26,9 +26,7 @@ compare-and-set. Functional updates delegate to
 `try_update_with_strong_cas`; they retry only when the observed value does not
 match the expected value.
 
-See the [0.19 migration design](atomic-0.19-migration-design.md) for the
-operation mapping and rationale. The older benchmark results remain in the
-[historical benchmark report](benchmark-20261112.md).
+The older benchmark results remain in the [historical benchmark report](benchmark-20261112.md).
 
 ## Retries, ABA, and fairness
 
