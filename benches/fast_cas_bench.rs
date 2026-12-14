@@ -9,8 +9,6 @@
 use std::convert::Infallible;
 use std::hint::black_box;
 use std::sync::Barrier;
-use std::sync::atomic::AtomicU64;
-use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::Duration;
 use std::time::Instant;
@@ -20,6 +18,7 @@ use criterion::Criterion;
 use criterion::Throughput;
 use criterion::criterion_group;
 use criterion::criterion_main;
+use qubit_atomic::Atomic;
 use qubit_fast_cas::FastCas;
 use qubit_fast_cas::FastCasError;
 use qubit_fast_cas::FastCasState;
@@ -33,9 +32,9 @@ fn benchmark_uncontended(c: &mut Criterion) {
     let mut group = c.benchmark_group("uncontended");
     group.throughput(Throughput::Elements(1));
 
-    let direct = AtomicU64::new(0);
-    group.bench_function("atomic_u64", |b| {
-        b.iter(|| black_box(direct.fetch_add(1, Ordering::AcqRel)));
+    let direct = Atomic::<u64>::new(0);
+    group.bench_function("qubit_atomic_u64", |b| {
+        b.iter(|| black_box(direct.fetch_add(1)));
     });
 
     let compare_state = FastCasState::new(0);
@@ -74,7 +73,7 @@ fn benchmark_contended(c: &mut Criterion) {
         let thread_count_u64 = u64::try_from(thread_count).expect("thread count should fit u64");
         group.throughput(Throughput::Elements(OPERATIONS_PER_THREAD * thread_count_u64));
         group.bench_with_input(
-            BenchmarkId::new("atomic_u64", thread_count),
+            BenchmarkId::new("qubit_atomic_u64", thread_count),
             &thread_count,
             |b, &threads| {
                 b.iter_custom(|iterations| run_atomic_workload(threads, OPERATIONS_PER_THREAD, iterations));
@@ -98,9 +97,9 @@ fn fast_cas_policies() -> [(&'static str, FastCas); 3] {
     ]
 }
 
-/// Runs a direct `AtomicU64` workload and returns only its measured duration.
+/// Runs a direct `Atomic<u64>` workload and returns only its measured duration.
 fn run_atomic_workload(thread_count: usize, operations_per_thread: u64, iterations: u64) -> Duration {
-    let state = AtomicU64::new(0);
+    let state = Atomic::<u64>::new(0);
     run_workers(thread_count, || {
         let state = &state;
         let total_operations = operations_per_thread
@@ -108,7 +107,7 @@ fn run_atomic_workload(thread_count: usize, operations_per_thread: u64, iteratio
             .expect("benchmark operation count should fit u64");
         move || {
             for _ in 0..total_operations {
-                black_box(state.fetch_add(1, Ordering::AcqRel));
+                black_box(state.fetch_add(1));
             }
         }
     })
