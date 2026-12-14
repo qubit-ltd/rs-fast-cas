@@ -5,7 +5,7 @@ This document describes the current `qubit-fast-cas` API and behavior. The
 
 ## Layers and data flow
 
-`CasCell` owns one `AtomicU64`. Its primitive operations (`load`, `store`,
+`CasCell` owns one `qubit_atomic::Atomic<u64>`. Its primitive operations (`load`, `store`,
 `swap`, and `compare_set`) expose a focused atomic state word. `update` and
 `try_update` provide functional transitions: a closure computes a candidate
 state and output, then a compare-and-set commits the candidate. A lost race
@@ -19,9 +19,16 @@ attempt values are `u64` and `u32`, respectively.
 
 ## Memory ordering
 
-Atomic loads use Acquire ordering and stores use Release ordering. Successful
-compare-and-set operations use AcqRel ordering; failed comparisons use Acquire
-ordering. These orderings are part of the current implementation's behavior.
+Loads, stores, swaps, and strong compare-and-set use the qubit-atomic 0.19
+default memory orderings. These are Acquire for load, Release for store,
+AcqRel for swap and successful compare-and-set, and Acquire for a failed
+compare-and-set. Functional updates delegate to
+`try_update_with_strong_cas`; they retry only when the observed value does not
+match the expected value.
+
+See the [0.19 migration design](atomic-0.19-migration-design.md) for the
+operation mapping and rationale. The older benchmark results remain in the
+[historical benchmark report](benchmark-20261112.md).
 
 ## Retries, ABA, and fairness
 
@@ -63,7 +70,7 @@ call site directly uses `compare_update_with`, so the `FnOnce` relaxation
 requires no migration there. This is a dated local source observation, not a
 claim about remote repository state.
 
-The crate targets Rust 1.94+ and retains the `u64` state representation.
+The crate targets Rust 1.100.1+ and retains the `u64` state representation.
 Compared with `qubit-cas` 0.8's `usize` state and `qubit_atomic::Atomic<usize>`
 alias, callers may need to convert state values and replace other low-level
 atomic operations with `CasCell` methods or a separately owned atomic. The
