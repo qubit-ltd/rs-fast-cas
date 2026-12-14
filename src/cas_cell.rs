@@ -8,6 +8,7 @@
 //! An atomic `u64` cell with functional compare-and-swap updates.
 
 use std::convert::Infallible;
+use std::fmt;
 
 use qubit_atomic::Atomic;
 
@@ -34,11 +35,19 @@ use qubit_atomic::Atomic;
 /// assert_eq!(previous, 1);
 /// assert_eq!(cell.load(), 2);
 /// ```
-#[derive(Debug, Default)]
+#[derive(Default)]
 #[repr(transparent)]
 pub struct CasCell {
     /// Atomic state word owned by this cell.
     state: Atomic<u64>,
+}
+
+impl fmt::Debug for CasCell {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CasCell")
+            .field("state", &self.state.load_relaxed())
+            .finish()
+    }
 }
 
 impl CasCell {

@@ -7,8 +7,20 @@
 // =============================================================================
 
 use std::convert::Infallible;
+use std::mem::{align_of, size_of};
+use std::sync::atomic::AtomicU64;
 
 use qubit_fast_cas::CasCell;
+
+#[test]
+fn test_cas_cell_preserves_atomic_word_layout_and_traits() {
+    fn assert_send_sync<T: Send + Sync>() {}
+
+    assert_send_sync::<CasCell>();
+    assert_eq!(size_of::<CasCell>(), size_of::<AtomicU64>());
+    assert_eq!(align_of::<CasCell>(), align_of::<AtomicU64>());
+    assert_eq!(format!("{:?}", CasCell::new(7)), "CasCell { state: 7 }");
+}
 
 #[test]
 fn test_cas_cell_default_initializes_to_zero() {
