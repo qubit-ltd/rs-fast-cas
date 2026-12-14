@@ -8,8 +8,8 @@
 //! An atomic `u64` cell with functional compare-and-swap updates.
 
 use std::convert::Infallible;
-use std::sync::atomic::AtomicU64;
-use std::sync::atomic::Ordering;
+
+use qubit_atomic::Atomic;
 
 /// An atomic `u64` cell with reusable compare-and-swap update loops.
 ///
@@ -38,7 +38,7 @@ use std::sync::atomic::Ordering;
 #[repr(transparent)]
 pub struct CasCell {
     /// Atomic state word owned by this cell.
-    state: AtomicU64,
+    state: Atomic<u64>,
 }
 
 impl CasCell {
@@ -55,7 +55,7 @@ impl CasCell {
     #[inline]
     pub fn new(value: u64) -> Self {
         Self {
-            state: AtomicU64::new(value),
+            state: Atomic::new(value),
         }
     }
 
@@ -67,7 +67,7 @@ impl CasCell {
     #[must_use]
     #[inline]
     pub fn load(&self) -> u64 {
-        self.state.load(Ordering::Acquire)
+        self.state.load()
     }
 
     /// Stores a state word with release ordering.
@@ -77,7 +77,7 @@ impl CasCell {
     /// - `value`: Value to store.
     #[inline]
     pub fn store(&self, value: u64) {
-        self.state.store(value, Ordering::Release);
+        self.state.store(value);
     }
 
     /// Atomically replaces the state word and returns its previous value.
@@ -92,7 +92,7 @@ impl CasCell {
     #[must_use]
     #[inline]
     pub fn swap(&self, value: u64) -> u64 {
-        self.state.swap(value, Ordering::AcqRel)
+        self.state.swap(value)
     }
 
     /// Replaces `expected` with `next` when the current value matches.
@@ -111,9 +111,7 @@ impl CasCell {
     /// Returns the observed current value when it differs from `expected`.
     #[inline]
     pub fn compare_set(&self, expected: u64, next: u64) -> Result<(), u64> {
-        self.state
-            .compare_exchange(expected, next, Ordering::AcqRel, Ordering::Acquire)
-            .map(|_| ())
+        self.state.compare_exchange(expected, next).map(|_| ())
     }
 
     /// Repeatedly computes and installs a new state until CAS succeeds.
@@ -179,17 +177,10 @@ impl CasCell {
     /// - `F`: Reusable closure that computes a fallible replacement state and
     ///   output.
     #[inline]
-    pub fn try_update<R, E, F>(&self, mut operation: F) -> Result<R, E>
+    pub fn try_update<R, E, F>(&self, operation: F) -> Result<R, E>
     where
         F: FnMut(u64) -> Result<(u64, R), E>,
     {
-        let mut current = self.load();
-        loop {
-            let (next, output) = operation(current)?;
-            match self.compare_set(current, next) {
-                Ok(()) => return Ok(output),
-                Err(actual) => current = actual,
-            }
-        }
+        self.state.try_update_with_strong_cas(operation)
     }
 }
