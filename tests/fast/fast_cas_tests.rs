@@ -57,6 +57,17 @@ fn test_fast_cas_constructors_and_policy_accessor() {
         FastCas::with_policy(FastCasPolicy::once()).policy(),
         FastCasPolicy::Once
     );
+    let normalized_from_raw = FastCas::with_policy(FastCasPolicy::SpinYield {
+        spin_attempts: 0,
+        max_attempts: 4,
+    });
+    assert!(matches!(
+        normalized_from_raw.policy(),
+        FastCasPolicy::SpinYield {
+            spin_attempts: 1,
+            max_attempts: 4,
+        }
+    ));
 }
 
 #[test]

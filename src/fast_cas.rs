@@ -160,15 +160,22 @@ impl FastCas {
 
     /// Creates a [`FastCas`] executor from an explicit policy.
     ///
+    /// The supplied policy is canonicalized with [`FastCasPolicy::normalize`]
+    /// so unnormalized enum literals behave identically to policy constructors.
+    ///
     /// # Parameters
+    ///
     /// - `policy`: Retry policy used for CAS conflicts.
     ///
     /// # Returns
-    /// An executor using `policy`.
+    ///
+    /// An executor storing the normalized `policy`.
     #[must_use]
     #[inline]
     pub const fn with_policy(policy: FastCasPolicy) -> Self {
-        Self { policy }
+        Self {
+            policy: policy.normalize(),
+        }
     }
 
     /// Returns the retry policy used by this executor.
