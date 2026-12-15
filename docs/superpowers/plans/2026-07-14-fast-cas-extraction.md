@@ -1,5 +1,11 @@
 # Fast CAS Extraction Implementation Plan
 
+> **Historical archive (2026-07-14).** This internal extraction plan is retained
+> in the repository for historical traceability only and is excluded from
+> published crate archives. Its `0.1` target and proposed `rs-cas` re-export do
+> not reflect current guarantees; see [`doc/design.md`](../../../doc/design.md)
+> for the current `qubit-fast-cas` 0.4 architecture and contracts.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build `qubit-fast-cas` with `CasCell` and the `u64`-based `FastCas`, then make `qubit-cas` consume and re-export it.

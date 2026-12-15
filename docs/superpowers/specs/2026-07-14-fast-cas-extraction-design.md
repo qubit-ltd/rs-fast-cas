@@ -1,8 +1,11 @@
 # Fast CAS Extraction Design
 
-> **Historical design (2026-07-14).** This document records the extraction
-> proposal and its intended `rs-cas` re-export at that time. The re-export is
-> not a current compatibility guarantee. See the [current design](../../../doc/design.md)
+> **Historical design (2026-07-14).** This document records the initial
+> extraction proposal (including its temporary direct `AtomicU64` zero-dependency
+> sketch and proposed `rs-cas` re-export) and is excluded from published crate
+> archives. Neither the zero-dependency `AtomicU64` sketch nor the `rs-cas`
+> re-export is a current contract: `CasCell` now wraps `qubit_atomic::Atomic<u64>`
+> (`qubit-atomic = "^0.19"`). See the [current design](../../../doc/design.md)
 > for present architecture, behavior, and downstream integration observations.
 
 ## Goal

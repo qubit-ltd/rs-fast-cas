@@ -1,5 +1,12 @@
 # Fast CAS Release Hardening Implementation Plan
 
+> **Historical archive (2026-07-14).** This internal pre-0.1 plan is retained in
+> the repository for historical traceability only and is excluded from published
+> crate archives. Its temporary constraint to own `std::sync::atomic::AtomicU64`
+> directly without depending on `qubit-atomic` has been superseded by the
+> current `qubit-atomic = "^0.19"` architecture; see
+> [`doc/design.md`](../../../doc/design.md) for present contracts.
+
 > **For agentic workers:** Execute inline with TDD and benchmark checkpoints.
 
 **Goal:** Remove the runtime dependency, improve API/error ergonomics and concurrency documentation, add real contention tests and benchmarks, and use measurements to decide spin and inlining behavior before publishing 0.1.0.

@@ -41,6 +41,5 @@ The corrected start protocol addresses workers running before the timer starts.
 The measurement still includes barrier-release and join overhead, so these are
 workload measurements rather than pure atomic-operation latency. This run does
 not compare the corrected protocol with a historical baseline. It therefore
-does not overturn the historical spin or inline decisions recorded in the
-[release-hardening plan](../docs/superpowers/plans/2026-07-14-fast-cas-release-hardening.md).
-No production strategy was changed based on this run.
+does not overturn the earlier pre-0.1 spin or inline decisions recorded during
+initial release hardening. No production strategy was changed based on this run.
