@@ -60,7 +60,7 @@
     },
     ".infra/bootstrap-check.py": {
       "executable": true,
-      "sha256": "a61203c439c1f74369cad933e3358fdfaff4e13adac985a36cea7fee9c074837"
+      "sha256": "328e31fbea07cae870d5fcbdd940ff7a19c7aa7a9d2af5f339cd13ec6d79b044"
     },
     ".infra/bootstrap.sh": {
       "executable": true,
@@ -134,6 +134,10 @@
       "executable": false,
       "sha256": "17c52a695580398c625c2a28b4046c554fb7b82513f63d8fabd53080cfd06e72"
     },
+    ".infra/project_workflows.py": {
+      "executable": false,
+      "sha256": "ff09d0f609e884e494979a2ebd6973a294186447565c00b61e3a088343e8f4b9"
+    },
     ".infra/style/.gitignore": {
       "executable": false,
       "sha256": "7c86a231bb68d71b6f343929e1a7dbdc492713b07b23e4bc3affe11af4abd71b"
@@ -155,8 +159,8 @@
       "sha256": "1a91a61d35bbb64bb940a72c32a2139835430a8432de0b623f5ccf1ebe08f30f"
     }
   },
-  "package_sha256": "dbaa36bf09d5c39561d3f10f5119e7f228dff3c9211bd321ea4f33707a0031f0",
+  "package_sha256": "d9be451ab17742581f75da715419023d8ea650284255f940f3cc9b71022e405f",
   "schema": 1,
   "source_repository": "https://github.com/qubit-ltd/rs-infra-tools.git",
-  "source_revision": "26a5a7dbc95bf33854f6df3ab9be7fff33e9d2fb"
+  "source_revision": "334ea9151aec4293faf13465d3e0908651a3958b"
 }
