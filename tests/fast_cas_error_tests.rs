@@ -55,6 +55,7 @@ fn test_fast_cas_error_accessors_for_conflict() {
     assert_eq!(error.into_error(), None);
 }
 
+/// Verifies abort failures format their context and expose the business cause.
 #[test]
 fn test_fast_cas_error_abort_implements_error_and_pluralizes_attempts() {
     assert_std_error::<FastCasError<io::Error>>();
@@ -81,6 +82,7 @@ fn test_fast_cas_error_abort_implements_error_and_pluralizes_attempts() {
     assert_eq!(source.to_string(), "stop");
 }
 
+/// Verifies conflict failures format their context without a source error.
 #[test]
 fn test_fast_cas_error_conflict_implements_error_and_pluralizes_attempts() {
     assert_std_error::<FastCasError<io::Error>>();

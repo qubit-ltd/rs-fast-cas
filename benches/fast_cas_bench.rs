@@ -19,6 +19,7 @@ use criterion::Throughput;
 use criterion::criterion_group;
 use criterion::criterion_main;
 use qubit_atomic::Atomic;
+use qubit_fast_cas::CasCell;
 use qubit_fast_cas::FastCas;
 use qubit_fast_cas::FastCasError;
 use qubit_fast_cas::FastCasState;
@@ -27,7 +28,8 @@ use qubit_fast_cas::FastCasState;
 /// contention iteration.
 const OPERATIONS_PER_THREAD: u64 = 4_096;
 
-/// Benchmarks direct and policy-driven atomic updates without contention.
+/// Benchmarks direct, `CasCell`, and policy-driven atomic updates without
+/// contention.
 fn benchmark_uncontended(c: &mut Criterion) {
     let mut group = c.benchmark_group("uncontended");
     group.throughput(Throughput::Elements(1));
@@ -35,6 +37,11 @@ fn benchmark_uncontended(c: &mut Criterion) {
     let direct = Atomic::<u64>::new(0);
     group.bench_function("qubit_atomic_u64", |b| {
         b.iter(|| black_box(direct.fetch_add(1)));
+    });
+
+    let cell = CasCell::new(0);
+    group.bench_function("cas_cell_update", |b| {
+        b.iter(|| black_box(cell.update(|current| (current.wrapping_add(1), current))));
     });
 
     let compare_state = FastCasState::new(0);
@@ -46,7 +53,7 @@ fn benchmark_uncontended(c: &mut Criterion) {
                 .compare_update(&compare_state, expected, next)
                 .expect("expected state should update");
             expected = next;
-            black_box(success)
+            let _ = black_box(success);
         });
     });
 
@@ -77,6 +84,13 @@ fn benchmark_contended(c: &mut Criterion) {
             &thread_count,
             |b, &threads| {
                 b.iter_custom(|iterations| run_atomic_workload(threads, OPERATIONS_PER_THREAD, iterations));
+            },
+        );
+        group.bench_with_input(
+            BenchmarkId::new("cas_cell_update", thread_count),
+            &thread_count,
+            |b, &threads| {
+                b.iter_custom(|iterations| run_cas_cell_workload(threads, OPERATIONS_PER_THREAD, iterations));
             },
         );
         for (name, cas) in fast_cas_policies() {
@@ -113,6 +127,23 @@ fn run_atomic_workload(thread_count: usize, operations_per_thread: u64, iteratio
     })
 }
 
+/// Runs an unbounded `CasCell::update` workload and returns only its measured
+/// duration.
+fn run_cas_cell_workload(thread_count: usize, operations_per_thread: u64, iterations: u64) -> Duration {
+    let cell = CasCell::new(0);
+    run_workers(thread_count, || {
+        let cell = &cell;
+        let total_operations = operations_per_thread
+            .checked_mul(iterations)
+            .expect("benchmark operation count should fit u64");
+        move || {
+            for _ in 0..total_operations {
+                black_box(cell.update(|current| (current.wrapping_add(1), current)));
+            }
+        }
+    })
+}
+
 /// Runs a policy-driven workload and retries whole operations after conflicts.
 fn run_fast_cas_workload(cas: FastCas, thread_count: usize, operations_per_thread: u64, iterations: u64) -> Duration {
     let state = FastCasState::new(0);
@@ -128,7 +159,7 @@ fn run_fast_cas_workload(cas: FastCas, thread_count: usize, operations_per_threa
                         Ok::<(u64, ()), Infallible>((current.wrapping_add(1), ()))
                     }) {
                         Ok(success) => {
-                            black_box(success);
+                            let _ = black_box(success);
                             break;
                         }
                         Err(FastCasError::Conflict { .. }) => {}
