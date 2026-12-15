@@ -16,7 +16,7 @@ use std::fmt;
 ///
 /// # Type Parameters
 ///
-/// * `E` - Business error carried by [`Self::Abort`].
+/// - `E`: Business error carried by [`Self::Abort`].
 ///
 /// # Examples
 ///
@@ -46,12 +46,21 @@ pub enum FastCasError<E> {
         attempts: u32,
     },
 
-    /// CAS conflicts exhausted the retry policy.
+    /// The operation failed to commit due to a state conflict within its
+    /// attempt budget.
+    ///
+    /// For [`crate::FastCas::execute`] and [`crate::FastCas::update_by`], this
+    /// means concurrent CAS conflicts exhausted the configured
+    /// [`crate::FastCasPolicy`]. For one-shot
+    /// [`crate::FastCas::compare_update`] and
+    /// [`crate::FastCas::compare_update_with`], this means the single
+    /// [`crate::FastCasState::compare_set`] attempt observed a state different
+    /// from `expected` (`attempts == 1`).
     Conflict {
-        /// Most recent state observed after the final failed CAS.
+        /// Most recent state observed by the final failed CAS attempt.
         current: u64,
 
-        /// Number of attempts consumed before giving up.
+        /// Number of CAS attempts executed before returning conflict.
         attempts: u32,
     },
 }
@@ -60,6 +69,7 @@ impl<E> FastCasError<E> {
     /// Returns the current state captured by the terminal failure.
     ///
     /// # Returns
+    ///
     /// The observed state code at failure.
     #[must_use]
     #[inline]
@@ -72,6 +82,7 @@ impl<E> FastCasError<E> {
     /// Returns the number of attempts consumed before failure.
     ///
     /// # Returns
+    ///
     /// Number of attempts executed by the operation.
     #[must_use]
     #[inline]
@@ -84,6 +95,7 @@ impl<E> FastCasError<E> {
     /// Tests whether this failure came from an abort decision.
     ///
     /// # Returns
+    ///
     /// `true` for [`FastCasError::Abort`].
     #[must_use]
     #[inline]
@@ -91,9 +103,10 @@ impl<E> FastCasError<E> {
         matches!(self, Self::Abort { .. })
     }
 
-    /// Tests whether this failure came from exhausted CAS conflicts.
+    /// Tests whether this failure came from a state conflict.
     ///
     /// # Returns
+    ///
     /// `true` for [`FastCasError::Conflict`].
     #[must_use]
     #[inline]
@@ -104,8 +117,8 @@ impl<E> FastCasError<E> {
     /// Returns the business error for abort failures.
     ///
     /// # Returns
+    ///
     /// `Some(error)` for abort failures, or `None` for conflict failures.
-    #[must_use = "check whether this failure contains a business error"]
     #[inline]
     pub const fn error(&self) -> Option<&E> {
         match self {
@@ -117,8 +130,8 @@ impl<E> FastCasError<E> {
     /// Consumes this failure and returns the business error when present.
     ///
     /// # Returns
+    ///
     /// `Some(error)` for abort failures, or `None` for conflict failures.
-    #[must_use = "handle the business error when this failure was an abort"]
     #[inline]
     pub fn into_error(self) -> Option<E> {
         match self {
@@ -135,23 +148,23 @@ where
     /// Formats the terminal failure with its observed state and attempt count.
     ///
     /// # Parameters
-    /// `formatter` receives the formatted failure text.
+    ///
+    /// - `formatter`: Formatter that receives the formatted failure text.
     ///
     /// # Returns
-    /// The formatting result returned by the formatter.
+    ///
+    /// The formatting result returned by `formatter`.
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let attempts = self.attempts();
+        let unit = if attempts == 1 { "attempt" } else { "attempts" };
         match self {
-            Self::Abort {
-                current,
-                error,
-                attempts,
-            } => write!(
+            Self::Abort { current, error, .. } => write!(
                 formatter,
-                "fast CAS operation aborted after {attempts} attempts at state {current}: {error}",
+                "fast CAS operation aborted after {attempts} {unit} at state {current}: {error}",
             ),
-            Self::Conflict { current, attempts } => write!(
+            Self::Conflict { current, .. } => write!(
                 formatter,
-                "fast CAS operation exhausted its retry policy after {attempts} attempts; latest state is {current}",
+                "fast CAS operation failed due to state conflict after {attempts} {unit}; latest state is {current}",
             ),
         }
     }
@@ -164,6 +177,7 @@ where
     /// Returns the business error that caused an abort, when present.
     ///
     /// # Returns
+    ///
     /// `Some(error)` for abort failures, or `None` for conflict failures.
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {

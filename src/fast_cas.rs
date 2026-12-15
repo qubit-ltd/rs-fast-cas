@@ -22,14 +22,18 @@ use super::FastCasSuccess;
 /// Use `FastCas` on hot paths where shared state is a compact integer code (for
 /// example a small state-machine phase or lock word). The executor:
 ///
-/// - Stores only a [`FastCasPolicy`] (`Copy`, no heap).
+/// - Stores only a normalized [`FastCasPolicy`] (`Copy`, no heap).
 /// - Retries when [`FastCasState::compare_set`] fails because another writer
-///   changed the value between your read and CAS (**conflict**). Business
-///   errors returned as [`FastCasDecision::Abort`] do **not** trigger retries.
+///   changed the value between your `Acquire` load and strong CAS
+///   (**conflict**). Business errors returned as [`FastCasDecision::Abort`] and
+///   read-only completions returned as [`FastCasDecision::Finish`] perform no
+///   read-modify-write and do **not** trigger retries.
 /// - Expects the operation closure passed to [`Self::execute`] /
 ///   [`Self::update_by`] to be safe to call again after conflicts: re-read the
 ///   current code from the closure argument each time; avoid non-idempotent
-///   side effects inside the closure.
+///   side effects inside the closure. Any speculative output produced for an
+///   attempt whose CAS loses a race is dropped before spinning, yielding, or
+///   returning [`FastCasError::Conflict`].
 /// - Compares only the current `u64` value and therefore does not detect ABA
 ///   changes. Encode a generation counter in the state word when intermediate
 ///   transitions must be detected.
@@ -37,8 +41,9 @@ use super::FastCasSuccess;
 ///   change the shared state immediately after that observation.
 ///
 /// [`FastCas::compare_update`] and [`FastCas::compare_update_with`] perform a
-/// **single** CAS attempt per call and **ignore** the configured policy (no
-/// spin or retry loop).
+/// **single** strong [`FastCasState::compare_set`] call (`AcqRel` on success,
+/// `Acquire` on failure) and **ignore** the configured policy (no spin or retry
+/// loop).
 ///
 /// # Examples
 ///
@@ -69,7 +74,7 @@ use super::FastCasSuccess;
 /// ```
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub struct FastCas {
-    /// Retry policy used for CAS conflicts.
+    /// Normalized retry policy used for CAS conflicts.
     policy: FastCasPolicy,
 }
 
@@ -80,6 +85,7 @@ impl FastCas {
     /// [`FastCasError::Conflict`] is returned with the observed state.
     ///
     /// # Returns
+    ///
     /// A single-attempt executor.
     ///
     /// # Examples
@@ -101,14 +107,17 @@ impl FastCas {
 
     /// Creates a [`FastCas`] executor that retries CAS conflicts immediately.
     ///
-    /// Retries busy-spin in the current thread (no `thread::yield_now`) until
-    /// success, abort, or the attempt budget is exhausted.
+    /// Retries busy-spin in the current thread (emitting [`std::hint::spin_loop`]
+    /// without calling [`std::thread::yield_now`]) until success, abort, or the
+    /// attempt budget is exhausted.
     ///
     /// # Parameters
+    ///
     /// - `max_attempts`: Maximum number of CAS attempts. Zero is normalized to
     ///   one attempt.
     ///
     /// # Returns
+    ///
     /// A spin executor.
     ///
     /// # Examples
@@ -129,16 +138,22 @@ impl FastCas {
 
     /// Creates a [`FastCas`] executor that spins first and then yields.
     ///
-    /// After `spin_attempts` attempts, [`std::thread::yield_now`] runs before
-    /// subsequent retries. Caps internal spin budget to `max_attempts` when
-    /// `spin_attempts` is larger.
+    /// The initial attempt never yields. After `spin_attempts` attempts,
+    /// [`std::thread::yield_now`] runs before subsequent retries. Zero
+    /// `spin_attempts` or `max_attempts` values are normalized to `1`, and
+    /// `spin_attempts` values larger than `max_attempts` are capped at
+    /// `max_attempts`.
     ///
     /// # Parameters
-    /// - `spin_attempts`: Number of attempts to run before yielding.
+    ///
+    /// - `spin_attempts`: Number of initial attempts to run before yielding.
+    ///   Zero is normalized to one attempt, and values exceeding `max_attempts`
+    ///   are capped at `max_attempts`.
     /// - `max_attempts`: Maximum number of CAS attempts. Zero is normalized to
     ///   one attempt.
     ///
     /// # Returns
+    ///
     /// A spin-yield executor.
     ///
     /// # Examples
@@ -178,9 +193,10 @@ impl FastCas {
         }
     }
 
-    /// Returns the retry policy used by this executor.
+    /// Returns the normalized retry policy used by this executor.
     ///
     /// # Returns
+    ///
     /// The configured retry policy.
     #[inline]
     pub const fn policy(&self) -> FastCasPolicy {
@@ -189,29 +205,54 @@ impl FastCas {
 
     /// Executes a CAS operation described by a decision-returning closure.
     ///
-    /// The closure receives the current state code from [`FastCasState::load`].
-    /// It may run **multiple times** when another thread wins the CAS between
-    /// your decision and the write; only [`FastCasDecision::Update`] performs a
-    /// write. [`FastCasDecision::Finish`] succeeds without mutating `state`.
-    /// Success and error metadata capture an observation from the terminal
-    /// attempt; they are not a promise that the shared state remains unchanged
-    /// after this method returns.
+    /// Each attempt loads `state` with `Acquire` ordering and invokes
+    /// `operation(current)`:
+    ///
+    /// - [`FastCasDecision::Update`] attempts to commit `next` via a strong
+    ///   [`FastCasState::compare_set`] (`AcqRel` on success, `Acquire` on
+    ///   failure), even when `next == current`. If the CAS loses a race, the
+    ///   speculative `output` from that attempt is dropped immediately before
+    ///   spinning, yielding, or returning [`FastCasError::Conflict`].
+    /// - [`FastCasDecision::Finish`] completes immediately without performing
+    ///   any read-modify-write operation; synchronization on this path carries
+    ///   only that attempt's `Acquire` load.
+    /// - [`FastCasDecision::Abort`] fails immediately without performing any
+    ///   read-modify-write operation; synchronization on this path carries only
+    ///   that attempt's `Acquire` load.
+    ///
+    /// The closure may run **multiple times** across CAS conflicts. Success and
+    /// error metadata capture an observation from the terminal attempt; they
+    /// are not a promise that the shared state remains unchanged after this
+    /// method returns.
     ///
     /// # Type Parameters
+    ///
     /// - `R`: Business output returned after an update or finish decision.
     /// - `E`: Business error returned when the operation aborts.
     /// - `F`: Closure that evaluates a decision for each observed state.
     ///
     /// # Parameters
+    ///
     /// - `state`: Shared state code.
     /// - `operation`: Operation to evaluate for each observed state.
     ///
     /// # Returns
+    ///
     /// A success result when the operation updates or finishes.
     ///
     /// # Errors
-    /// Returns [`FastCasError::Abort`] when the operation aborts. Returns
+    ///
+    /// Returns [`FastCasError::Abort`] when `operation` aborts. Returns
     /// [`FastCasError::Conflict`] when CAS conflicts exhaust the retry policy.
+    ///
+    /// # Panics
+    ///
+    /// Propagates any panic raised by `operation`. If `operation` panics during
+    /// an attempt, no CAS write is performed for that attempt and any
+    /// speculative outputs from earlier conflicted attempts have already been
+    /// dropped. If a value captured by `operation` panics in its destructor
+    /// when `operation` is dropped after a committed [`FastCasDecision::Update`],
+    /// the committed state change is not rolled back.
     ///
     /// # Examples
     ///
@@ -278,28 +319,43 @@ impl FastCas {
 
     /// Executes a compact update operation.
     ///
-    /// `Ok((next, output))` maps to [`FastCasDecision::Update`] and attempts to
-    /// install `next`, returning `output` after the CAS succeeds.
-    /// `Err(error)` maps to [`FastCasDecision::Abort`] and performs no write.
+    /// Each attempt loads `state` with `Acquire` ordering. `Ok((next, output))`
+    /// maps to [`FastCasDecision::Update`] and commits `next` via a strong
+    /// `AcqRel`/`Acquire` compare-and-set (even when `next == current`),
+    /// dropping `output` immediately before retrying or returning
+    /// [`FastCasError::Conflict`] if that CAS loses a race. `Err(error)` maps
+    /// to [`FastCasDecision::Abort`], performing no read-modify-write and
+    /// carrying only that attempt's `Acquire` load ordering.
     ///
     /// This is a thin wrapper over [`Self::execute`]; the same re-entrancy and
     /// conflict-retry rules apply.
     ///
     /// # Type Parameters
+    ///
     /// - `R`: Business output returned after the update succeeds.
     /// - `E`: Business error returned when the closure rejects the update.
     /// - `F`: Closure that computes the next state and output.
     ///
     /// # Parameters
+    ///
     /// - `state`: Shared state code.
     /// - `operation`: Operation to evaluate for each observed state.
     ///
     /// # Returns
+    ///
     /// A success result after `next` is installed.
     ///
     /// # Errors
+    ///
     /// Returns [`FastCasError::Abort`] when `operation` returns `Err`. Returns
     /// [`FastCasError::Conflict`] when CAS conflicts exhaust the retry policy.
+    ///
+    /// # Panics
+    ///
+    /// Propagates any panic raised by `operation`. A panic inside `operation`
+    /// occurs before the CAS write for that attempt, leaving `state` unchanged
+    /// by it; a panic while dropping values captured by `operation` after a
+    /// successful commit does not roll back the committed state.
     ///
     /// # Examples
     ///
@@ -333,25 +389,31 @@ impl FastCas {
 
     /// Attempts one fixed expected-to-next transition.
     ///
-    /// Performs exactly **one** [`FastCasState::compare_set`] call. The
-    /// executor's [`FastCasPolicy`] is **not** used: there is no retry loop. If
-    /// the loaded value is not `expected`, or the CAS fails, this returns
-    /// [`FastCasError::Conflict`] with the observed `current` state.
+    /// Performs a single strong [`FastCasState::compare_set`] call (`AcqRel` on
+    /// success, `Acquire` on failure) without a separate preliminary load, even
+    /// when `expected == next`. The executor's [`FastCasPolicy`] is **not**
+    /// consulted: there is no retry loop. When the current state differs from
+    /// `expected` or another writer wins the race, this returns
+    /// [`FastCasError::Conflict`] with `attempts == 1` and the `Acquire`-loaded
+    /// `current` state.
     ///
-    /// For multi-step or observe-then-decide logic, use [`Self::execute`] or
-    /// [`Self::update_by`] instead.
+    /// For multi-step or observe-then-decide logic that should obey
+    /// [`Self::policy`], use [`Self::execute`] or [`Self::update_by`] instead.
     ///
     /// # Parameters
+    ///
     /// - `state`: Shared state code.
     /// - `expected`: Required current state code.
     /// - `next`: State code to install when `expected` matches.
     ///
     /// # Returns
+    ///
     /// A success result with unit output when the transition is installed.
     ///
     /// # Errors
-    /// Returns conflict if the current state is not `expected` or if the CAS
-    /// write loses the race.
+    ///
+    /// Returns [`FastCasError::Conflict`] (`attempts == 1`) if the current
+    /// state is not `expected` or if the single CAS write loses a race.
     ///
     /// # Examples
     ///
@@ -378,28 +440,39 @@ impl FastCas {
     /// Attempts one fixed expected-to-next transition and computes output after
     /// success.
     ///
-    /// Same single-CAS semantics as [`Self::compare_update`]. The `output`
-    /// closure runs at most once, **only** after a successful CAS; it receives
-    /// `(expected, next)` so callers can build messages or metrics without
-    /// observing stale races. If the closure panics, the panic propagates
-    /// after the state has already been updated.
+    /// Performs a single strong [`FastCasState::compare_set`] call (`AcqRel` on
+    /// success, `Acquire` on failure, even when `expected == next`) and ignores
+    /// [`Self::policy`]. The `output` closure runs at most once, **only** after
+    /// a successful CAS commit; on conflict it is not invoked and is dropped
+    /// before returning [`FastCasError::Conflict`] (`attempts == 1`).
     ///
     /// # Type Parameters
+    ///
     /// - `R`: Output produced after the CAS succeeds.
-    /// - `F`: Closure that creates output from the expected and next states.
+    /// - `F`: One-shot closure that creates output from `(expected, next)`.
     ///
     /// # Parameters
+    ///
     /// - `state`: Shared state code.
     /// - `expected`: Required current state code.
     /// - `next`: State code to install when `expected` matches.
     /// - `output`: Output factory invoked after a successful CAS write.
     ///
     /// # Returns
+    ///
     /// A success result with the computed output.
     ///
     /// # Errors
-    /// Returns conflict if the current state is not `expected` or if the CAS
-    /// write loses the race.
+    ///
+    /// Returns [`FastCasError::Conflict`] (`attempts == 1`) if the current
+    /// state is not `expected` or if the single CAS write loses a race.
+    ///
+    /// # Panics
+    ///
+    /// Propagates any panic raised by `output` (or by dropping `output` and its
+    /// captures). Because `output` runs only after [`FastCasState::compare_set`]
+    /// succeeds, `next` has already been committed to `state` and is not rolled
+    /// back when `output` panics.
     ///
     /// # Examples
     ///
@@ -446,6 +519,7 @@ impl Default for FastCas {
     /// bound suitable for low-latency contention without yielding by default.
     ///
     /// # Returns
+    ///
     /// A latency-oriented executor with a small spin budget.
     #[inline]
     fn default() -> Self {

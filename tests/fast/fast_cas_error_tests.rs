@@ -55,36 +55,52 @@ fn test_fast_cas_error_accessors_for_conflict() {
     assert_eq!(error.into_error(), None);
 }
 
-/// Verifies abort failures format their context and expose the business cause.
 #[test]
-fn test_fast_cas_error_abort_implements_error() {
+fn test_fast_cas_error_abort_implements_error_and_pluralizes_attempts() {
     assert_std_error::<FastCasError<io::Error>>();
-    let error = FastCasError::Abort {
+    let single = FastCasError::Abort {
+        current: 4,
+        error: io::Error::other("stop"),
+        attempts: 1,
+    };
+    assert_eq!(
+        single.to_string(),
+        "fast CAS operation aborted after 1 attempt at state 4: stop"
+    );
+
+    let multiple = FastCasError::Abort {
         current: 4,
         error: io::Error::other("stop"),
         attempts: 2,
     };
-
     assert_eq!(
-        error.to_string(),
+        multiple.to_string(),
         "fast CAS operation aborted after 2 attempts at state 4: stop"
     );
-    let source = error.source().expect("abort should expose its cause");
+    let source = multiple.source().expect("abort should expose its cause");
     assert_eq!(source.to_string(), "stop");
 }
 
-/// Verifies conflict failures format their context without a source error.
 #[test]
-fn test_fast_cas_error_conflict_implements_error() {
+fn test_fast_cas_error_conflict_implements_error_and_pluralizes_attempts() {
     assert_std_error::<FastCasError<io::Error>>();
-    let error = FastCasError::<io::Error>::Conflict {
+    let single = FastCasError::<io::Error>::Conflict {
+        current: 3,
+        attempts: 1,
+    };
+    assert_eq!(
+        single.to_string(),
+        "fast CAS operation failed due to state conflict after 1 attempt; latest state is 3"
+    );
+    assert!(single.source().is_none());
+
+    let multiple = FastCasError::<io::Error>::Conflict {
         current: 9,
         attempts: 3,
     };
-
     assert_eq!(
-        error.to_string(),
-        "fast CAS operation exhausted its retry policy after 3 attempts; latest state is 9"
+        multiple.to_string(),
+        "fast CAS operation failed due to state conflict after 3 attempts; latest state is 9"
     );
-    assert!(error.source().is_none());
+    assert!(multiple.source().is_none());
 }

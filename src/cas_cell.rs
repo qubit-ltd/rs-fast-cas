@@ -14,9 +14,27 @@ use qubit_atomic::Atomic;
 
 /// An atomic `u64` cell with reusable compare-and-swap update loops.
 ///
-/// Update closures may run multiple times when concurrent writers cause CAS
-/// conflicts. They should derive their result only from the supplied state and
-/// avoid non-idempotent side effects.
+/// `CasCell::default()` initializes the state word to `0`. Because the type is
+/// annotated with `#[repr(transparent)]` around `qubit_atomic::Atomic<u64>`, it
+/// has the exact same size and alignment as [`std::sync::atomic::AtomicU64`]
+/// (and `u64` on targets where 64-bit atomics have 64-bit alignment) on targets
+/// that support native 64-bit atomics.
+///
+/// Primitive operations use fixed synchronization orderings:
+///
+/// - [`Self::load`] uses `Acquire` ordering;
+/// - [`Self::store`] uses `Release` ordering;
+/// - [`Self::swap`] uses `AcqRel` ordering;
+/// - [`Self::compare_set`] performs a strong compare-and-exchange with `AcqRel`
+///   ordering on success and `Acquire` ordering on failure;
+/// - [`fmt::Debug`] reads the state with `Relaxed` ordering for diagnostics
+///   only and does not establish cross-thread happens-before edges.
+///
+/// Update closures passed to [`Self::update`] and [`Self::try_update`] may run
+/// multiple times when concurrent writers cause CAS conflicts. They should
+/// derive their result only from the supplied state and avoid non-idempotent
+/// side effects. When a speculative attempt loses a CAS race, the business
+/// output constructed by that attempt is dropped immediately before retrying.
 ///
 /// Functional updates retry without fairness or a completion bound. Sustained
 /// contention can therefore delay an update indefinitely. Comparisons use only
@@ -29,11 +47,11 @@ use qubit_atomic::Atomic;
 /// ```
 /// use qubit_fast_cas::CasCell;
 ///
-/// let cell = CasCell::new(1);
-/// let previous = cell.update(|current| (current + 1, current));
+/// static GLOBAL: CasCell = CasCell::new(1);
 ///
+/// let previous = GLOBAL.update(|current| (current + 1, current));
 /// assert_eq!(previous, 1);
-/// assert_eq!(cell.load(), 2);
+/// assert_eq!(GLOBAL.load(), 2);
 /// ```
 #[derive(Default)]
 #[repr(transparent)]
@@ -44,11 +62,15 @@ pub struct CasCell {
 
 /// Formats the state using a relaxed atomic read.
 impl fmt::Debug for CasCell {
-    /// Writes the state value obtained with relaxed ordering.
+    /// Writes the state value obtained with `Relaxed` ordering.
     ///
     /// # Parameters
     ///
     /// - `f`: Formatter that receives the `CasCell` representation.
+    ///
+    /// # Returns
+    ///
+    /// The formatting result returned by `f`.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("CasCell")
             .field("state", &self.state.load_relaxed())
@@ -59,6 +81,8 @@ impl fmt::Debug for CasCell {
 impl CasCell {
     /// Creates a cell initialized with `value`.
     ///
+    /// Usable in `const` and `static` items as well as at runtime.
+    ///
     /// # Parameters
     ///
     /// - `value`: Initial state word.
@@ -66,15 +90,24 @@ impl CasCell {
     /// # Returns
     ///
     /// A new cell containing `value`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use qubit_fast_cas::CasCell;
+    ///
+    /// static STATE: CasCell = CasCell::new(7);
+    /// assert_eq!(STATE.load(), 7);
+    /// ```
     #[must_use]
     #[inline]
-    pub fn new(value: u64) -> Self {
+    pub const fn new(value: u64) -> Self {
         Self {
-            state: Atomic::new(value),
+            state: Atomic::<u64>::const_new(value),
         }
     }
 
-    /// Loads the current state word with acquire ordering.
+    /// Loads the current state word with `Acquire` ordering.
     ///
     /// # Returns
     ///
@@ -85,7 +118,7 @@ impl CasCell {
         self.state.load()
     }
 
-    /// Stores a state word with release ordering.
+    /// Stores a state word with `Release` ordering.
     ///
     /// # Parameters
     ///
@@ -95,7 +128,8 @@ impl CasCell {
         self.state.store(value);
     }
 
-    /// Atomically replaces the state word and returns its previous value.
+    /// Atomically replaces the state word with `AcqRel` ordering and returns
+    /// its previous value.
     ///
     /// # Parameters
     ///
@@ -110,7 +144,8 @@ impl CasCell {
         self.state.swap(value)
     }
 
-    /// Replaces `expected` with `next` when the current value matches.
+    /// Replaces `expected` with `next` when the current value matches, using a
+    /// strong compare-and-exchange (`AcqRel` on success, `Acquire` on failure).
     ///
     /// # Parameters
     ///
@@ -123,21 +158,30 @@ impl CasCell {
     ///
     /// # Errors
     ///
-    /// Returns the observed current value when it differs from `expected`.
+    /// Returns `Err(actual)` with the `Acquire`-loaded current value when it
+    /// differs from `expected`.
     #[inline]
     pub fn compare_set(&self, expected: u64, next: u64) -> Result<(), u64> {
         self.state.compare_exchange(expected, next).map(|_| ())
     }
 
-    /// Repeatedly computes and installs a new state until CAS succeeds.
+    /// Repeatedly computes and installs a new state until a strong CAS commits.
     ///
-    /// The operation receives each observed state and returns the replacement
-    /// state together with a business output. It may be called more than once
-    /// after conflicts. Only output from the committed attempt is returned.
-    /// A panic from the operation propagates and leaves the state unchanged by
-    /// that attempt.
+    /// Reads the initial state with `Acquire` ordering and commits `(next, _)`
+    /// via a strong compare-and-exchange (`AcqRel` on success, `Acquire` on
+    /// failure), even when `next == current`. The closure may run multiple
+    /// times after CAS conflicts; whenever an attempt loses the CAS race, the
+    /// speculative output `R` produced by that attempt is dropped immediately
+    /// before the next retry. Only the output from the committed attempt is
+    /// returned.
+    ///
     /// This unbounded loop does not guarantee fairness or completion under
     /// sustained contention.
+    ///
+    /// # Type Parameters
+    ///
+    /// - `R`: Business output returned by the committed transition.
+    /// - `F`: Reusable closure that computes the replacement state and output.
     ///
     /// # Parameters
     ///
@@ -147,11 +191,15 @@ impl CasCell {
     ///
     /// The business output from the successfully committed transition.
     ///
-    /// # Type Parameters
+    /// # Panics
     ///
-    /// - `R`: Business output returned by the committed transition.
-    /// - `F`: Reusable closure that computes the replacement state and output.
-    #[must_use]
+    /// Propagates any panic raised by `operation`. If `operation` panics while
+    /// computing a candidate transition, no CAS write runs for that attempt and
+    /// the shared state is left unchanged by it (any outputs from earlier lost
+    /// attempts have already been dropped). If a value captured by `operation`
+    /// panics in its destructor while `operation` is dropped after a successful
+    /// CAS commit, the state update has already been committed and is not
+    /// rolled back.
     #[inline]
     pub fn update<R, F>(&self, mut operation: F) -> R
     where
@@ -165,13 +213,26 @@ impl CasCell {
 
     /// Repeatedly computes and installs a fallible state transition.
     ///
-    /// CAS conflicts retry without an attempt limit. A business error returned
-    /// by `operation` stops immediately and leaves the state unchanged by that
-    /// attempt. The operation may run more than once and should avoid
-    /// non-idempotent side effects. A panic propagates and leaves the state
-    /// unchanged by that attempt.
-    /// This unbounded loop does not guarantee fairness or completion under
-    /// sustained contention.
+    /// Reads the initial state with `Acquire` ordering. When `operation`
+    /// returns `Ok((next, output))`, commits `next` via a strong
+    /// compare-and-exchange (`AcqRel` on success, `Acquire` on failure), even
+    /// when `next == current`; if that CAS loses a race, `output` is dropped
+    /// immediately before retrying with the newly observed `Acquire`-loaded
+    /// value. When `operation` returns `Err(error)`, the loop stops immediately
+    /// without performing any read-modify-write operation, so synchronization
+    /// on the error path carries only the `Acquire` load that observed that
+    /// state.
+    ///
+    /// CAS conflicts retry without an attempt limit, fairness guarantee, or
+    /// completion bound under sustained contention. The closure may run more
+    /// than once and should avoid non-idempotent side effects.
+    ///
+    /// # Type Parameters
+    ///
+    /// - `R`: Business output returned by the committed transition.
+    /// - `E`: Business error that stops the transition without retrying.
+    /// - `F`: Reusable closure that computes a fallible replacement state and
+    ///   output.
     ///
     /// # Parameters
     ///
@@ -183,14 +244,16 @@ impl CasCell {
     ///
     /// # Errors
     ///
-    /// Returns the business error produced by `operation` without retrying it.
+    /// Returns the business error produced by `operation` without mutating the
+    /// cell or retrying.
     ///
-    /// # Type Parameters
+    /// # Panics
     ///
-    /// - `R`: Business output returned by the committed transition.
-    /// - `E`: Business error that stops the transition without retrying.
-    /// - `F`: Reusable closure that computes a fallible replacement state and
-    ///   output.
+    /// Propagates any panic raised by `operation`. A panic inside `operation`
+    /// occurs before the CAS write for that attempt, leaving the state
+    /// unchanged by that attempt. If a value captured by `operation` panics
+    /// while being dropped after a successful CAS commit, the committed state
+    /// update is not rolled back.
     #[inline]
     pub fn try_update<R, E, F>(&self, operation: F) -> Result<R, E>
     where

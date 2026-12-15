@@ -13,6 +13,17 @@ use std::sync::atomic::AtomicU64;
 
 use qubit_fast_cas::CasCell;
 
+static STATIC_CELL: CasCell = CasCell::new(42);
+
+#[test]
+#[allow(clippy::declare_interior_mutable_const, clippy::borrow_interior_mutable_const)]
+fn test_cas_cell_const_new_supports_static_initialization() {
+    const CONST_CELL: CasCell = CasCell::new(99);
+
+    assert_eq!(STATIC_CELL.load(), 42);
+    assert_eq!(CONST_CELL.load(), 99);
+}
+
 #[test]
 fn test_cas_cell_preserves_atomic_word_layout_and_traits() {
     fn assert_send_sync<T: Send + Sync>() {}
@@ -120,7 +131,7 @@ fn test_cas_cell_try_update_retries_after_conflict() {
 fn test_update_panic_does_not_commit() {
     let cell = CasCell::new(7);
     let result = std::panic::catch_unwind(|| {
-        let _: () = cell.update(|_| panic!("transition panic"));
+        cell.update(|_| -> (u64, ()) { panic!("transition panic") });
     });
     assert!(result.is_err());
     assert_eq!(cell.load(), 7);
