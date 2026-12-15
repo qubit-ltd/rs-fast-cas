@@ -339,10 +339,7 @@ fn test_fast_cas_execute_and_update_by_drop_speculative_outputs_across_conflicts
             );
             if attempt < 3 {
                 state.store(current + 1);
-                FastCasDecision::<DropTracked, &'static str>::update(
-                    current + 10,
-                    DropTracked::new(attempt, &drops),
-                )
+                FastCasDecision::<DropTracked, &'static str>::update(current + 10, DropTracked::new(attempt, &drops))
             } else {
                 FastCasDecision::update(current + 10, DropTracked::new(attempt, &drops))
             }
@@ -361,10 +358,7 @@ fn test_fast_cas_execute_and_update_by_drop_speculative_outputs_across_conflicts
             abort_attempt += 1;
             if abort_attempt == 1 {
                 state.store(current + 1);
-                FastCasDecision::<DropTracked, &'static str>::update(
-                    current + 5,
-                    DropTracked::new(1, &abort_drops),
-                )
+                FastCasDecision::<DropTracked, &'static str>::update(current + 5, DropTracked::new(1, &abort_drops))
             } else {
                 assert_eq!(abort_drops.load(Ordering::Relaxed), 1);
                 FastCasDecision::abort("cancelled")
@@ -380,10 +374,7 @@ fn test_fast_cas_execute_and_update_by_drop_speculative_outputs_across_conflicts
         .update_by(&state, |current| {
             conflict_attempt += 1;
             state.store(current + 1);
-            Ok::<(u64, DropTracked), &'static str>((
-                current + 5,
-                DropTracked::new(conflict_attempt, &conflict_drops),
-            ))
+            Ok::<(u64, DropTracked), &'static str>((current + 5, DropTracked::new(conflict_attempt, &conflict_drops)))
         })
         .expect_err("two lost races must exhaust budget");
     assert!(conflict_err.is_conflict());

@@ -278,7 +278,6 @@ fn test_cas_cell_concurrent_updates_preserve_every_increment() {
         handle.join().expect("CasCell worker must not panic");
     }
 
-    let expected = HIGH_START
-        + u64::try_from(THREAD_COUNT).expect("thread count fits u64") * UPDATES_PER_THREAD;
+    let expected = HIGH_START + u64::try_from(THREAD_COUNT).expect("thread count fits u64") * UPDATES_PER_THREAD;
     assert_eq!(cell.load(), expected);
 }

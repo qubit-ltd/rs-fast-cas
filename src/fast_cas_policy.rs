@@ -98,8 +98,8 @@ impl FastCasPolicy {
     /// # Parameters
     ///
     /// - `spin_attempts`: Number of initial attempts to run before yielding.
-    ///   Zero is normalized to one attempt, and values exceeding
-    ///   `max_attempts` are capped at `max_attempts`.
+    ///   Zero is normalized to one attempt, and values exceeding `max_attempts`
+    ///   are capped at `max_attempts`.
     /// - `max_attempts`: Maximum number of CAS attempts. Zero is normalized to
     ///   one attempt.
     ///
@@ -213,12 +213,7 @@ impl PartialEq for FastCasPolicy {
     fn eq(&self, other: &Self) -> bool {
         match (self.normalize(), other.normalize()) {
             (Self::Once, Self::Once) => true,
-            (
-                Self::Spin { max_attempts: left },
-                Self::Spin {
-                    max_attempts: right,
-                },
-            ) => left == right,
+            (Self::Spin { max_attempts: left }, Self::Spin { max_attempts: right }) => left == right,
             (
                 Self::SpinYield {
                     spin_attempts: left_spin,

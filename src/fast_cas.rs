@@ -107,9 +107,9 @@ impl FastCas {
 
     /// Creates a [`FastCas`] executor that retries CAS conflicts immediately.
     ///
-    /// Retries busy-spin in the current thread (emitting [`std::hint::spin_loop`]
-    /// without calling [`std::thread::yield_now`]) until success, abort, or the
-    /// attempt budget is exhausted.
+    /// Retries busy-spin in the current thread (emitting
+    /// [`std::hint::spin_loop`] without calling [`std::thread::yield_now`])
+    /// until success, abort, or the attempt budget is exhausted.
     ///
     /// # Parameters
     ///
@@ -251,8 +251,9 @@ impl FastCas {
     /// an attempt, no CAS write is performed for that attempt and any
     /// speculative outputs from earlier conflicted attempts have already been
     /// dropped. If a value captured by `operation` panics in its destructor
-    /// when `operation` is dropped after a committed [`FastCasDecision::Update`],
-    /// the committed state change is not rolled back.
+    /// when `operation` is dropped after a committed
+    /// [`FastCasDecision::Update`], the committed state change is not rolled
+    /// back.
     ///
     /// # Examples
     ///
@@ -470,9 +471,9 @@ impl FastCas {
     /// # Panics
     ///
     /// Propagates any panic raised by `output` (or by dropping `output` and its
-    /// captures). Because `output` runs only after [`FastCasState::compare_set`]
-    /// succeeds, `next` has already been committed to `state` and is not rolled
-    /// back when `output` panics.
+    /// captures). Because `output` runs only after
+    /// [`FastCasState::compare_set`] succeeds, `next` has already been
+    /// committed to `state` and is not rolled back when `output` panics.
     ///
     /// # Examples
     ///
