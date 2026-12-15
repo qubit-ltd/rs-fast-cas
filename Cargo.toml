@@ -28,7 +28,7 @@ name = "qubit_fast_cas"
 doctest = true
 
 [dependencies]
-qubit-atomic = { path = "../rs-atomic", version = "^0.19" }
+qubit-atomic = "^0.19"
 
 [dev-dependencies]
 criterion = "^0.8"
