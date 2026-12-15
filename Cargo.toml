@@ -17,8 +17,9 @@ include = [
     "/README.md",
     "/README.zh_CN.md",
     "/src/**",
-    "/doc/**",
-    "/docs/**",
+    "/doc/benchmark-20261112.md",
+    "/doc/design.md",
+    "/doc/design.zh_CN.md",
     "/tests/**",
     "/benches/**",
 ]
