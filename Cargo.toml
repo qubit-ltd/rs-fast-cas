@@ -28,6 +28,9 @@ include = [
 name = "qubit_fast_cas"
 doctest = true
 
+[package.metadata.rs-infra]
+miri = true
+
 [dependencies]
 qubit-atomic = "^0.19"
 
